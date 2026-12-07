@@ -65,7 +65,7 @@ const CAPS=[[0,'01','Znak'],[3.3,'02','Księga znaku'],[7.25,'03','Plakat'],[11.
 const canvas=$('#gl');
 const gl=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
 gl.outputColorSpace=THREE.SRGBColorSpace;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.0;
-const DPR=Math.min(devicePixelRatio||1,innerWidth<800?1.5:1.6);gl.setPixelRatio(DPR);
+let DPR=Math.min(devicePixelRatio||1,innerWidth<800?1.5:1.6);gl.setPixelRatio(DPR);
 const scene=new THREE.Scene();
 const cam=new THREE.PerspectiveCamera(35,1,.05,120);
 const texL=new THREE.TextureLoader();
@@ -223,7 +223,7 @@ const NP=220;
 const sTEE=resample(chaikin(TEE,2),NP),sHOOD=resample(chaikin(HOOD,2),NP),sRECT=resample(chaikin(RECT,1),NP);
 const GD=.06;
 // --- odzież: prawdziwe zdjęcia produktów na siatce, która umie się składać i rozpływać ---
-const tTee0=tex(M+'tee-0.webp'),tTee1=tex(M+'tee.webp'),tHood=tex(M+'hood.webp?v=2'),tFold=tex(M+'fold.webp');
+const tTee0=tex(M+'tee-0.webp'),tTee1=tex(M+'tee.webp'),tHood=tex(M+'hood.webp?v=3'),tFold=tex(M+'fold.webp');
 const GDIM={tee:[1.535,1.75],hood:[1.482,1.95],fold:[.69,.78]};
 const PV=`uniform float uFa,uFb,uXh,uYh,uBend;varying vec2 vUv;varying float vSide;
 void main(){vUv=uv;vec3 p=position;float s=sign(p.x);float ax=abs(p.x);
@@ -364,10 +364,10 @@ const composer=new EffectComposer(gl);composer.addPass(new RenderPass(scene,cam)
 const bloom=new UnrealBloomPass(new THREE.Vector2(512,512),.6,.5,.82);composer.addPass(bloom);composer.addPass(new OutputPass());
 
 let W=1,H=1,fit=1;
-function resize(){W=innerWidth;H=innerHeight;gl.setSize(W,H,false);composer.setSize(W,H);cam.aspect=W/H;
+function resize(){W=innerWidth;H=innerHeight;gl.setPixelRatio(DPR);composer.setPixelRatio(DPR);gl.setSize(W,H,false);composer.setSize(W,H);cam.aspect=W/H;
  fit=Math.max(1,1.25/cam.aspect);cam.updateProjectionMatrix();
  const visH=2*Math.tan(THREE.MathUtils.degToRad(cam.fov)/2);pU.uPx.value=H*DPR/visH;eU.uPx.value=H*DPR/visH;
- bloom.setSize(W*DPR/2,H*DPR/2);}
+ bloom.setSize(W*DPR/3,H*DPR/3);}
 addEventListener('resize',resize);resize();
 
 // ---------------- kamera ----------------
@@ -469,7 +469,7 @@ function update(t){
   hoodM.visible=(t>=T.hood0&&t<T.flipB+.16)||t>=T.rise0;hu.uDis.value=t>=T.rise0?0:(t<T.flipA?1-dTH:seg(t,T.flipB-.12,T.flipB+.14));hu.uDisDir.value=t<T.flipA?-1:1;hu.uOp.value=1;
   hu.uFa.value=t>=T.rise0?0:eio(seg(t,T.fold0,T.fold1))*PI*.97;hu.uFb.value=t>=T.rise0?0:eio(seg(t,T.flipA,T.flipB))*PI*.97;hu.uWarm.value=t>=T.rise0?.6:0;
   hoodM.scale.setScalar(t>=T.rise0?1:lerp(1,.64,seg(t,T.fold0,T.flipB)));
-  hoodM.position.y=t>=T.rise0?0:.037*eio(seg(t,T.flipA,T.flipB));
+  hoodM.position.y=t>=T.rise0?0:-.067*eio(seg(t,T.flipA,T.flipB));
   foldM.visible=t>=T.flipB-.12&&t<T.rise0;fu.uOp.value=1;fu.uDis.value=1-seg(t,T.flipB-.12,T.flipB+.14);fu.uDisDir.value=-1;
   // logo: z kwadratu na piersi, po wylądowaniu przejmuje je zdjęcie z nadrukiem
   const le=eio(seg(t,T.logo0,T.logo1));const pr=seg(t,T.logo1-.05,T.logo1+.2);tu.uMix.value=pr;
@@ -533,15 +533,23 @@ if(EMBED){document.querySelectorAll('#fin a').forEach(a=>a.target='_top');}
 const startAll=()=>{t0=performance.now();IDLE=0;playing=true;sent=false;document.body.classList.remove('end');};
 $('#again').addEventListener('click',startAll);
 const ready=Promise.race([new Promise(r=>setTimeout(r,9000)),Promise.all(ALLT.map(x=>new Promise(r=>{if(x.image&&x.image.complete)r();else{const i=setInterval(()=>{if(x.image&&x.image.complete){clearInterval(i);r();}},50);}})))]);
-let frames=0,acc=0;
+let frames=0,acc=0,lastNow=0,ftAvg=16,ftN=0;const DPR0=DPR;
 let pauseAt=0;
 function loop(now){requestAnimationFrame(loop);
- if(paused&&FORCE===null){pauseAt=pauseAt||now;return;}if(pauseAt){t0+=now-pauseAt;pauseAt=0;}
+ if(paused&&FORCE===null){pauseAt=pauseAt||now;lastNow=0;return;}if(pauseAt){t0+=now-pauseAt;pauseAt=0;}
  if(FORCE!==null){t=Math.min(FORCE,T.END);IDLE=Math.max(0,FORCE-T.END);}else if(playing){t=(now-t0)/1000*SPEED;if(t>T.END){IDLE=(t-T.END)/SPEED;t=T.END;if(EMBED&&!sent){sent=true;parent.postMessage('nadx-intro-end','*');}}}
- update(t);composer.render();
+ update(t);bloom.enabled=bloom.strength>.01;composer.render();
+ // automatyczna jakość: przy spadkach płynności obniż rozdzielczość renderu
+ if(lastNow){const dt=now-lastNow;ftAvg=ftAvg*.92+dt*.08;ftN++;
+  if(ftN>40&&ftAvg>21&&DPR>.8){DPR=Math.max(.8,DPR-.2);resize();ftN=0;}
+  else if(ftN>240&&ftAvg<13&&DPR<DPR0){DPR=Math.min(DPR0,DPR+.1);resize();ftN=0;}}
+ lastNow=now;
  if(qs.has('hud')){frames++;acc+=1;const h=$('#hud');h.hidden=false;h.textContent=t.toFixed(2)+'s';}
 }
-ready.then(()=>{ALLT.forEach(x=>{try{gl.initTexture(x)}catch(e){}});t0=performance.now();requestAnimationFrame(loop);if(EMBED)parent.postMessage('nadx-intro-ready','*');});
+ready.then(()=>{ALLT.forEach(x=>{try{gl.initTexture(x)}catch(e){}});
+ // wstępna kompilacja wszystkich shaderów, żeby nie było przycięć przy pierwszym pojawieniu się obiektów
+ {const vis=[];scene.traverse(o=>{vis.push([o,o.visible]);o.visible=true;});try{gl.compile(scene,cam);update(T.glb0+.5);composer.render();update(T.door0+1);composer.render();update(T.van1);composer.render();}catch(e){}vis.forEach(([o,v])=>o.visible=v);update(0);}
+t0=performance.now();requestAnimationFrame(loop);if(EMBED)parent.postMessage('nadx-intro-ready','*');});
 window.__setT=v=>{update(v);composer.render();};
 </script>
 </body>
